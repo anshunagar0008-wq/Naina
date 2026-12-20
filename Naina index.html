@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naina</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: system-ui, "Noto Sans Devanagari", sans-serif;
+    background: #111; color: #fff;
+    display: flex; flex-direction: column; align-items: center; padding: 24px;
+  }
+  h1 { margin: 8px 0; color: #b39ddb; }
+  select { margin: 12px; padding: 10px; font-size: 16px; border-radius: 8px; }
+  #status { font-size: 20px; min-height: 70px; max-width: 600px; text-align: center; line-height: 1.5; }
+  #heard { color: #aaa; font-size: 15px; min-height: 24px; text-align: center; }
+  #mic {
+    font-size: 36px; width: 110px; height: 110px; border: none; border-radius: 50%;
+    background: #7c4dff; color: #fff; cursor: pointer; margin: 12px 0;
+  }
+  #mic:disabled { background: #444; cursor: not-allowed; }
+  #mic.listening { background: #e53935; animation: pulse 1.2s infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(229,57,53,.7); }
+    100% { box-shadow: 0 0 0 30px rgba(229,57,53,0); }
+  }
+  #typed { display: flex; gap: 8px; width: 100%; max-width: 600px; margin-top: 16px; }
+  #typed input { flex: 1; padding: 12px; border-radius: 8px; border: none; font-size: 16px; }
+  #typed button { padding: 12px 18px; border: none; border-radius: 8px; background: #7c4dff; color: #fff; font-size: 16px; cursor: pointer; }
+  #log { margin-top: 24px; width: 100%; max-width: 600px; font-size: 15px; }
+  .msg { padding: 10px 14px; margin: 6px 0; border-radius: 10px; background: #222; }
+  .msg.me { background: #2a2440; text-align: right; }
+</style>
+</head>
+<body>
+
+<h1>Naina</h1>
+
+<select id="lang">
+  <option value="hi-IN">हिंदी</option>
+  <option value="en-IN">English</option>
+  <option value="bn-IN">বাংলা</option>
+  <option value="ta-IN">தமிழ்</option>
+  <option value="te-IN">తెలుగు</option>
+  <option value="mr-IN">मराठी</option>
+  <option value="gu-IN">ગુજરાતી</option>
+  <option value="pa-IN">ਪੰਜਾਬੀ</option>
+  <option value="ur-IN">اردو</option>
+</select>
+
+<div id="status">Naina taiyaar hai</div>
+<div id="heard"></div>
+<button id="mic" title="Bolne ke liye dabayein">🎤</button>
+
+<div id="typed">
+  <input id="input" placeholder="Yahan type bhi kar sakte hain">
+  <button id="send">Bhejo</button>
+</div>
+
+<div id="log"></div>
+
+<script>
+// ===== Optional: AI jawab ke liye apni Anthropic API key yahan daalein =====
+// Warning: browser mein key dikhti hai. Sirf testing ke liye use karein.
+const API_KEY = "";
+
+const $ = id => document.getElementById(id);
+const statusEl = $('status'), heardEl = $('heard'), micBtn = $('mic');
+const langSel = $('lang'), logEl = $('log'), inputEl = $('input');
+
+const LANGUAGES = {
+  hindi: 'hi-IN', english: 'en-IN', bengali: 'bn-IN', tamil: 'ta-IN',
+  telugu: 'te-IN', marathi: 'mr-IN', gujarati: 'gu-IN', punjabi: 'pa-IN', urdu: 'ur-IN'
+};
+
+const SITES = {
+  youtube: 'https://www.youtube.com',
+  google: 'https://www.google.com',
+  gmail: 'https://mail.google.com',
+  maps: 'https://maps.google.com',
+  whatsapp: 'https://web.whatsapp.com',
+  facebook: 'https://www.facebook.com',
+  instagram: 'https://www.instagram.com'
+};
+
+// ===== Speech recognition =====
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+
+if (SR) {
+  recognition = new SR();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.onresult = e => {
+    const text = e.results[0][0].transcript;
+    heardEl.textContent = 'Aapne kaha: ' + text;
+    handle(text);
+  };
+  recognition.onend = () => micBtn.classList.remove('listening');
+  recognition.onerror = () => {
+    micBtn.classList.remove('listening');
+    reply('Samajh nahi aaya, phir se bolein');
+  };
+} else {
+  micBtn.disabled = true;
+  statusEl.textContent = 'Is browser mein voice support nahi hai. Chrome use karein, ya neeche type karein.';
+}
+
+micBtn.onclick = () => {
+  if (!recognition) return;
+  recognition.lang = langSel.value;
+  micBtn.classList.add('listening');
+  statusEl.textContent = 'Sun rahi hoon...';
+  heardEl.textContent = '';
+  recognition.start();
+};
+
+// ===== Text input =====
+$('send').onclick = sendTyped;
+inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') sendTyped(); });
+function sendTyped() {
+  const text = inputEl.value.trim();
+  if (!text) return;
+  inputEl.value = '';
+  heardEl.textContent = 'Aapne likha: ' + text;
+  handle(text);
+}
+
+// ===== Speak & show =====
+function speak(text) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = langSel.value;
+  speechSynthesis.speak(u);
+}
+
+function addLog(who, text) {
+  const d = document.createElement('div');
+  d.className = 'msg' + (who === 'me' ? ' me' : '');
+  d.textContent = text;
+  logEl.prepend(d);
+}
+
+function reply(text) {
+  statusEl.textContent = text;
+  addLog('naina', text);
+  speak(text);
+}
+
+// ===== Command handling =====
+function handle(raw) {
+  const t = raw.toLowerCase();
+  addLog('me', raw);
+
+  // 1. Bhasha badalna: "english mein bolo"
+  for (const [name, code] of Object.entries(LANGUAGES)) {
+    if (t.includes(name) && /mein|bolo|speak/.test(t)) {
+      langSel.value = code;
+      return reply(`Theek hai, ab ${name} mein baat karti hoon`);
+    }
+  }
+
+  // 2. Samay
+  if (/samay|kitne baje|time kya|baje kya|what time/.test(t)) {
+    const now = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+    return reply(`Abhi ${now} baje hain`);
+  }
+
+  // 3. Tareekh
+  if (/tareekh|date|aaj kya hai|today/.test(t)) {
+    const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return reply(`Aaj ${today} hai`);
+  }
+
+  // 4. Call: 10 digit number
+  const num = t.match(/\d{10}/);
+  if (num && /call|phone|karo/.test(t)) {
+    reply(`${num[0]} par call kar rahi hoon`);
+    location.href = 'tel:' + num[0];
+    return;
+  }
+
+  // 5. Timer: "5 minute ka timer"
+  if (t.includes('timer')) {
+    const min = parseInt(t.match(/(\d+)\s*minute/)?.[1] ?? '1', 10);
+    reply(`${min} minute ka timer laga diya`);
+    setTimeout(() => reply(`${min} minute ho gaye`), min * 60 * 1000);
+    return;
+  }
+
+  // 6. Site kholna: "youtube kholo"
+  if (/khol|open/.test(t)) {
+    for (const [name, url] of Object.entries(SITES)) {
+      if (t.includes(name)) {
+        window.open(url, '_blank');
+        return reply(`${name} khol rahi hoon`);
+      }
+    }
+  }
+
+  // 7. Sports: "cricket score", "aaj ka match"
+  if (/score|match|cricket|football|kabaddi|khel/.test(t)) {
+    const q = raw + ' live score today';
+    window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank');
+    return reply('Aaj ke match ka score dhoond rahi hoon');
+  }
+
+  // 8. Search: "... search karo"
+  if (/search|khojo|dhoondo/.test(t)) {
+    const q = t.replace(/search karo|khojo|dhoondo|search/g, '').trim();
+    window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank');
+    return reply(`${q} ke baare mein search kar rahi hoon`);
+  }
+
+  // 9. Baaki sab AI se
+  askAI(raw);
+}
+
+// ===== AI fallback =====
+async function askAI(text) {
+  if (!API_KEY) {
+    return reply('Is kaam ke liye AI jawab chahiye. Code mein API_KEY daalein.');
+  }
+  statusEl.textContent = 'Soch rahi hoon...';
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': API_KEY,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-5-5',
+        max_tokens: 300,
+        system: `Tum Naina ho, ek personal voice assistant. Short aur saaf jawab do. Usi bhasha mein jawab do jisme user ne poocha (language code: ${langSel.value}).`,
+        messages: [{ role: 'user', content: text }]
+      })
+    });
+    const data = await res.json();
+    reply(data.content?.[0]?.text ?? 'Jawab nahi mil paya');
+  } catch (e) {
+    reply('Abhi server ya internet mein dikkat hai');
+  }
+}
+</script>
+</body>
+</html>
